@@ -149,7 +149,7 @@ local conexaoWalkFling = nil
 local teclaAtalho = nil
 local aguardandoTecla = false
 local temaAtual = "padrao"
-local tituloForaAtivo = true
+local caveiraVisivelAtiva = true
 
 -- MM2 ESP & RECURSOS
 local mm2AssassinoAtivo = false
@@ -383,18 +383,16 @@ local function criarBtn(parent, txt, pos, size)
     return b
 end
 
--- ==================== TÍTULO LORENZO FORA DO PAINEL ====================
-local titleButton = Instance.new("TextButton", gui)
-titleButton.Name = "TitleLorenzo"
-titleButton.Position = UDim2.new(0.5, 0, 0, 2) 
-titleButton.AnchorPoint = Vector2.new(0.5, 0)
-titleButton.Size = UDim2.new(0, 200, 0, 35)
+-- ==================== BOTÃO DA CAVEIRA (MAIOR, ARRASTÁVEL E COM SUPORTE A FICAR INVISÍVEL) ====================
+local titleButton = Instance.new("ImageButton", gui)
+titleButton.Name = "ImageButtonHST"
+titleButton.Position = UDim2.new(0.5, -40, 0, 5) 
+titleButton.Size = UDim2.new(0, 80, 0, 80) -- Caveira maior e proporcional
 titleButton.BackgroundTransparency = 1 
-titleButton.Font = Enum.Font.GothamBold
-titleButton.Text = "Lorenzo"
-titleButton.TextColor3 = Color3.fromRGB(255, 255, 255) 
-titleButton.TextSize = 20
-titleButton.TextStrokeTransparency = 0.5 
+titleButton.Image = "rbxassetid://116269572976664"
+titleButton.ScaleType = Enum.ScaleType.Fit -- Mantém a proporção correta da imagem sem esticar[span_2](start_span)[span_2](end_span)
+titleButton.Active = true
+titleButton.Draggable = true -- Permite arrastar com o dedo ou mouse[span_3](start_span)[span_3](end_span)
 titleButton.ZIndex = 10
 titleButton.Visible = true
 
@@ -874,14 +872,15 @@ UIS.InputBegan:Connect(function(input, gameProcessed)
     end
 end)
 
-local toggleTituloForaBtn = criarBtn(abaConfig, "Nome Fora do Painel: ON", UDim2.new(0, 0, 0, 57))
-toggleTituloForaBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
+local toggleCaveiraBtn = criarBtn(abaConfig, "Caveira Invisível: OFF", UDim2.new(0, 0, 0, 57))
+toggleCaveiraBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 
-toggleTituloForaBtn.MouseButton1Click:Connect(function()
-    tituloForaAtivo = not tituloForaAtivo
-    titleButton.Visible = tituloForaAtivo
-    toggleTituloForaBtn.Text = tituloForaAtivo and "Nome Fora do Painel: ON" or "Nome Fora do Painel: OFF"
-    toggleTituloForaBtn.BackgroundColor3 = tituloForaAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(0, 0, 0)
+toggleCaveiraBtn.MouseButton1Click:Connect(function()
+    caveiraVisivelAtiva = not caveiraVisivelAtiva
+    -- Altera a transparência da imagem para 1 (invisível) ou 0 (visível), mas o botão continua clicável
+    titleButton.ImageTransparency = caveiraVisivelAtiva and 0 or 1
+    toggleCaveiraBtn.Text = caveiraVisivelAtiva and "Caveira Invisível: OFF" or "Caveira Invisível: ON"
+    toggleCaveiraBtn.BackgroundColor3 = caveiraVisivelAtiva and Color3.fromRGB(0, 0, 0) or Color3.fromRGB(180, 0, 0)
 end)
 
 local lblTemas = Instance.new("TextLabel", abaConfig)
@@ -1085,7 +1084,7 @@ end)
 -- ==================== ABA SCRIPTS ====================
 local infit = criarBtn(abaScripts, "Infit Jump: OFF", UDim2.new(0, 0, 0, 0))
 local touchFlingBtn = criarBtn(abaScripts, "Touch Fling: OFF", UDim2.new(0, 0, 0, 32))
-local rgbBonecoBtn = criarBtn(abaScripts, "RGB Boneco (RBLGBT): OFF", UDim2.new(0, 0, 0, 64)) -- <--- 3ª OPÇÃO
+local rgbBonecoBtn = criarBtn(abaScripts, "RGB Boneco (RBLGBT): OFF", UDim2.new(0, 0, 0, 64))
 
 local dropkickBtn = criarBtn(abaScripts, "DropKick: Executar", UDim2.new(0, 0, 0, 96))
 dropkickBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
@@ -1258,8 +1257,9 @@ seletorAlvoBtn.MouseButton1Click:Connect(function()
     tool.Parent = backpack
 
     tool.Activated:Connect(function()
-        if Mouse.Target and Mouse.Target.Parent then
-            local charEncontrado = Mouse.Target.Parent
+        local mouseTarget = Mouse.Target
+        if mouseTarget and mouseTarget.Parent then
+            local charEncontrado = mouseTarget.Parent
             local playerEncontrado = Pessoas:GetPlayerFromCharacter(charEncontrado)
             if not playerEncontrado and charEncontrado.Parent then
                 playerEncontrado = Pessoas:GetPlayerFromCharacter(charEncontrado.Parent)
@@ -1295,7 +1295,6 @@ c00lkiddThemeBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Botão mantido apenas como chave ON/OFF sem alterar a cor do boneco
 rgbBonecoBtn.MouseButton1Click:Connect(function()
     rgbBonecoAtivo = not rgbBonecoAtivo
     rgbBonecoBtn.Text = rgbBonecoAtivo and "RGB Boneco (RBLGBT): ON" or "RGB Boneco (RBLGBT): OFF"
@@ -1428,7 +1427,6 @@ local function atualizarESP()
                 if espTags[plr] then espTags[plr]:Destroy() espTags[plr] = nil end
             end
 
-            -- DESENHO DE LINHA ESP VERMELHA
             if espLineAtivo and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
                 local line = espTracerLines[plr]
                 if not line then
@@ -1568,9 +1566,12 @@ clickTpBtn.MouseButton1Click:Connect(function()
     tool.Parent = backpack
 
     tool.Activated:Connect(function()
-        local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            hrp.CFrame = CFrame.new(Mouse.Hit.Position + Vector3.new(0, 3, 0))
+        local mouseTarget = Mouse.Target
+        if mouseTarget then
+            local hrp = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                hrp.CFrame = CFrame.new(Mouse.Hit.Position + Vector3.new(0, 3, 0))
+            end
         end
     end)
 end)
