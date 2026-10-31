@@ -155,6 +155,7 @@ local mm2XerifeAtivo = false
 local mm2InocenteAtivo = false
 local tpAutogunAtivo = false
 local aimbotApenasAssassinoAtivo = false
+local mm2AutoFarmAtivo = false
 local mm2Boxes = {}
 local mm2Tags = {}
 local mm2TracerLines = {}
@@ -284,7 +285,7 @@ local abaScripts = criarAreaConteudo()
 abaScripts.CanvasSize = UDim2.new(0, 0, 0, 400)
 
 local abaMm2 = criarAreaConteudo()
-abaMm2.CanvasSize = UDim2.new(0, 0, 0, 420)
+abaMm2.CanvasSize = UDim2.new(0, 0, 0, 460)
 
 local abaConfig = criarAreaConteudo()
 abaConfig.CanvasSize = UDim2.new(0, 0, 0, 560)
@@ -656,7 +657,10 @@ local mm2InocenteBtn = criarBtn(abaMm2, "Ver Inocentes: OFF", UDim2.new(0, 0, 0,
 local tpAutogunBtn = criarBtn(abaMm2, "TP Autogun: OFF", UDim2.new(0, 0, 0, 105))
 local killAllFacaBtn = criarBtn(abaMm2, "Puxar Hitbox p/ Mim (Murder Kill All)", UDim2.new(0, 0, 0, 140))
 local aimbotAssassinoBtn = criarBtn(abaMm2, "Aimbot Apenas no Assassino: OFF", UDim2.new(0, 0, 0, 175))
+local mm2AutoFarmBtn = criarBtn(abaMm2, "Auto Farm: OFF", UDim2.new(0, 0, 0, 210))
+
 killAllFacaBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
+mm2AutoFarmBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 
 mm2AssassinoBtn.MouseButton1Click:Connect(function()
 	mm2AssassinoAtivo = not mm2AssassinoAtivo
@@ -691,6 +695,92 @@ aimbotAssassinoBtn.MouseButton1Click:Connect(function()
 	aimbotAssassinoBtn.Text = aimbotApenasAssassinoAtivo and "Aimbot Apenas no Assassino: ON" or "Aimbot Apenas no Assassino: OFF"
 	aimbotAssassinoBtn.BackgroundColor3 = aimbotApenasAssassinoAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(0, 0, 0)
 	fovCircle.Visible = aimbotApenasAssassinoAtivo or aimbotAtivo
+end)
+
+mm2AutoFarmBtn.MouseButton1Click:Connect(function()
+	mm2AutoFarmAtivo = not mm2AutoFarmAtivo
+	mm2AutoFarmBtn.Text = mm2AutoFarmAtivo and "Auto Farm: ON" or "Auto Farm: OFF"
+	mm2AutoFarmBtn.BackgroundColor3 = mm2AutoFarmAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(0, 0, 0)
+end)
+
+-- SISTEMA DE AUTO FARM COM VOO SUAVE E ESTÁVEL (CORRIGIDO PARA NÃO VOAR PARA CIMA)
+task.spawn(function()
+	while true do
+		task.wait(0.03)
+		if mm2AutoFarmAtivo then
+			pcall(function()
+				local char = p.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				
+				if hrp and hum and hum.Health > 0 then
+					-- Ativa o Noclip automaticamente enquanto o Auto Farm estiver ligado
+					for _, part in pairs(char:GetDescendants()) do
+						if part:IsA("BasePart") then
+							part.CanCollide = false
+						end
+					end
+					
+					-- Verifica se o saco de moedas está cheio
+					local bag = p.PlayerGui:FindFirstChild("MainGUI") and p.PlayerGui.MainGUI:FindFirstChild("Game") and p.PlayerGui.MainGUI.Game:FindFirstChild("CoinBag")
+					local bagCheia = false
+					if bag and bag.Visible and bag.Text then
+						if bag.Text:find("10/10") or bag.Text:find("15/15") or bag.Text:find("Full") or bag.Text:find("Cheio") then
+							bagCheia = true
+						end
+					end
+					
+					if bagCheia then
+						hum.Health = 0 -- Reseta o boneco automaticamente
+						task.wait(4)   -- Aguarda o respawn
+					else
+						-- Procura pela moeda mais próxima no mapa
+						local moedaAlvo = nil
+						local menorDistancia = math.huge
+						
+						for _, obj in pairs(Workspace:GetDescendants()) do
+							if obj:IsA("BasePart") and (obj.Name == "Coin" or obj.Name == "CoinVisual" or obj.Name == "Drop") then
+								local dist = (hrp.Position - obj.Position).Magnitude
+								if dist < menorDistancia then
+									menorDistancia = dist
+									moedaAlvo = obj
+								end
+							end
+						end
+						
+						if moedaAlvo and moedaAlvo.Parent then
+							hum.PlatformStand = true
+							local destino = moedaAlvo.Position
+							local distanciaAtual = (hrp.Position - destino).Magnitude
+							
+							if distanciaAtual > 1.5 then
+								-- Desliza suavemente até à moeda mantendo estabilidade
+								hrp.CFrame = hrp.CFrame:Lerp(CFrame.new(destino), 0.2)
+								hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+								hrp.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+							else
+								-- Fixa exatamente na posição da moeda sem disparar para o alto
+								hrp.CFrame = CFrame.new(destino)
+								hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+								hrp.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+							end
+						else
+							hum.PlatformStand = false
+						end
+					end
+				else
+					pcall(function()
+						if hum then hum.PlatformStand = false end
+					end)
+				end
+			end)
+		else
+			pcall(function()
+				local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+				if hum then hum.PlatformStand = false end
+			end)
+		end
+	end
 end)
 
 killAllFacaBtn.MouseButton1Click:Connect(function()
