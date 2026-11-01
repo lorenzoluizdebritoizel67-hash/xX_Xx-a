@@ -123,7 +123,7 @@ local function addCorner(parent, radius)
 	return corner
 end
 
--- ==================== FUNÇÃO DE FLING OTIMIZADA (SEGUE ALVO & NOCLIP AUTO) ====================
+-- ==================== FUNÇÃO DE FLING MELHORADA ====================
 local function FlingNoAlvo(alvoPlayer)
 	local char = p.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -140,20 +140,19 @@ local function FlingNoAlvo(alvoPlayer)
 	
 	local bav = Instance.new("BodyAngularVelocity")
 	bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-	bav.AngularVelocity = Vector3.new(0, 99999, 0)
+	bav.AngularVelocity = Vector3.new(99999, 99999, 99999)
 	bav.Parent = hrp
 	
 	local tempoInicio = tick()
 	local conexaoFling
 	conexaoFling = RunService.RenderStepped:Connect(function()
-		-- Força o Noclip automaticamente durante o fling para não travar em paredes ou no alvo
 		if char then
 			for _, part in pairs(char:GetDescendants()) do
 				if part:IsA("BasePart") then part.CanCollide = false end
 			end
 		end
 		
-		if not hrp or not hrp.Parent or not alvoHrp or not alvoHrp.Parent or tick() - tempoInicio > 1.3 then
+		if not hrp or not hrp.Parent or not alvoHrp or not alvoHrp.Parent or tick() - tempoInicio > 1.5 then
 			if bv then bv:Destroy() end
 			if bav then bav:Destroy() end
 			if conexaoFling then conexaoFling:Disconnect() end
@@ -164,10 +163,9 @@ local function FlingNoAlvo(alvoPlayer)
 			end)
 		else
 			pcall(function()
-				-- Acompanha o alvo em movimento prevendo a velocidade dele
-				local velocidadeAlvo = alvoHrp.AssemblyLinearVelocity
-				hrp.CFrame = alvoHrp.CFrame + (velocidadeAlvo * 0.05) + Vector3.new(0, 0.5, 0)
-				hrp.AssemblyLinearVelocity = Vector3.new(0, 9999, 0)
+				local vel = alvoHrp.AssemblyLinearVelocity
+				hrp.CFrame = alvoHrp.CFrame + (vel * 0.08)
+				hrp.AssemblyLinearVelocity = Vector3.new(99999, 99999, 99999)
 			end)
 		end
 	end)
@@ -1073,9 +1071,9 @@ addCorner(viewMiniBtn, 5)
 local flingMiniBtn = Instance.new("TextButton", miniPainel)
 flingMiniBtn.Size = UDim2.new(0.29, 0, 0, 28)
 flingMiniBtn.Position = UDim2.new(0.68, 0, 0, 28)
-flingMiniBtn.Text = "Fling"
+flingMiniBtn.Text = "Fase de desenvolvimento"
 flingMiniBtn.Font = Enum.Font.Code
-flingMiniBtn.TextSize = 11
+flingMiniBtn.TextSize = 6
 flingMiniBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 flingMiniBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
 flingMiniBtn.BorderSizePixel = 0
@@ -1299,7 +1297,8 @@ aimbotParteBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
-local function obterAlvoAimbot()
+-- ==================== FUNÇÕES DE AIMBOT CORRIGIDAS ====================
+local function obterAlvoAimbotGeral()
 	local melhorAlvo = nil
 	local menorDistancia = math.huge
 	local meuChar = p.Character
@@ -1310,13 +1309,40 @@ local function obterAlvoAimbot()
 		if plr ~= p and plr.Character then
 			local h = plr.Character:FindFirstChildOfClass("Humanoid")
 			if h and h.Health > 0 then
-				if aimbotApenasAssassinoAtivo and detectarPapelMM2(plr) ~= "Murderer" then continue end
 				local parteAlvoObj = nil
 				if aimbotParteAlvo == "Head" then
 					parteAlvoObj = plr.Character:FindFirstChild("Head")
 				else
-					parteAlvoObj = plr.Character:FindFirstChild("UpperTorso") or plr.Character:FindFirstChild("Torso")
+					parteAlvoObj = plr.Character:FindFirstChild("HumanoidRootPart") or plr.Character:FindFirstChild("UpperTorso") or plr.Character:FindFirstChild("Torso")
 				end
+				
+				if parteAlvoObj then
+					local screenPos, onScreen = Camera:WorldToViewportPoint(parteAlvoObj.Position)
+					if onScreen then
+						local distTela = (Vector2.new(screenPos.X, screenPos.Y) - centroTela).Magnitude
+						if distTela <= fovCircle.Radius and distTela < menorDistancia then
+							menorDistancia = distTela
+							melhorAlvo = parteAlvoObj
+						end
+					end
+				end
+			end
+		end
+	end
+	return melhorAlvo
+end
+
+local function obterAlvoAssassinoMM2()
+	local melhorAlvo = nil
+	local menorDistancia = math.huge
+	local centroTela = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+	
+	for _, plr in pairs(Pessoas:GetPlayers()) do
+		if plr ~= p and plr.Character and detectarPapelMM2(plr) == "Murderer" then
+			local h = plr.Character:FindFirstChildOfClass("Humanoid")
+			if h and h.Health > 0 then
+				-- Forçado para o Peito/Tronco no MM2
+				local parteAlvoObj = plr.Character:FindFirstChild("HumanoidRootPart") or plr.Character:FindFirstChild("UpperTorso") or plr.Character:FindFirstChild("Torso")
 				if parteAlvoObj then
 					local screenPos, onScreen = Camera:WorldToViewportPoint(parteAlvoObj.Position)
 					if onScreen then
@@ -1689,17 +1715,24 @@ RunService.RenderStepped:Connect(function()
 	if espAtivo or espLineAtivo then
 		atualizarESP()
 	end
-	if aimbotAtivo or aimbotApenasAssassinoAtivo then
+	
+	-- LOOP DOS AIMBOTS CORRIGIDO
+	if aimbotApenasAssassinoAtivo then
 		fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-		valvoParte = obterAlvoAimbot()
+		local alvoParte = obterAlvoAssassinoMM2()
+		if alvoParte then
+			Camera.CFrame = CFrame.new(Camera.CFrame.Position, alvoParte.Position)
+		end
+	elseif aimbotAtivo then
+		fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+		local alvoParte = obterAlvoAimbotGeral()
 		if alvoParte then
 			Camera.CFrame = CFrame.new(Camera.CFrame.Position, alvoParte.Position)
 		end
 	else
-		if not aimbotAtivo and not aimbotApenasAssassinoAtivo then
-			fovCircle.Visible = false
-		end
+		fovCircle.Visible = false
 	end
+
 	if espectandoAtivo and jogadorSelecionado and jogadorSelecionado.Character then
 		local targetHumanoid = jogadorSelecionado.Character:FindFirstChildOfClass("Humanoid")
 		if targetHumanoid then
