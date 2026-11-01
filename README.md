@@ -71,7 +71,7 @@ end)
 
 repeat task.wait() until keyAprovada
 
--- ==================== TELA PRETA DE INTRO ====================
+-- ==================== TELA PRETA DE INTRO COM A IMAGEM NOVA ====================
 local introGui = Instance.new("ScreenGui", PlayerGui)
 introGui.DisplayOrder = 9999
 introGui.ResetOnSpawn = false
@@ -81,18 +81,28 @@ fundoPreto.Size = UDim2.new(1, 0, 1, 0)
 fundoPreto.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 fundoPreto.BorderSizePixel = 0
 
+local imagemIntro = Instance.new("ImageLabel", fundoPreto)
+imagemIntro.Size = UDim2.new(0, 280, 0, 420)
+imagemIntro.AnchorPoint = Vector2.new(0.5, 0.5)
+imagemIntro.Position = UDim2.new(0.5, 0, 0.5, 0)
+imagemIntro.BackgroundTransparency = 1
+imagemIntro.Image = "rbxassetid://137465016379895" -- ID da imagem enviada
+imagemIntro.ScaleType = Enum.ScaleType.Fit
+
 local textoIntro = Instance.new("TextLabel", fundoPreto)
-textoIntro.Size = UDim2.new(1, 0, 1, 0)
+textoIntro.Size = UDim2.new(1, 0, 0, 60)
+textoIntro.Position = UDim2.new(0, 0, 0.8, 0)
 textoIntro.BackgroundTransparency = 1
 textoIntro.Text = "Lorenzo Hub"
 textoIntro.TextColor3 = Color3.fromRGB(255, 0, 0)
-textoIntro.TextSize = 80
+textoIntro.TextSize = 50
 textoIntro.Font = Enum.Font.Code
 
 task.wait(2.5)
 
 for i = 0, 1, 0.05 do
 	fundoPreto.BackgroundTransparency = i
+	imagemIntro.ImageTransparency = i
 	textoIntro.TextTransparency = i
 	task.wait(0.04)
 end
@@ -374,13 +384,13 @@ local function criarBtn(parent, txt, pos, size)
 	return b
 end
 
--- ==================== BOTÃO DA CAVEIRA ====================
+-- ==================== BOTÃO DA CAVEIRA ORIGINAL RESTAURADO ====================
 local titleButton = Instance.new("ImageButton", gui)
 titleButton.Name = "ImageButtonHST"
 titleButton.Position = UDim2.new(0.5, -40, 0, 5)
 titleButton.Size = UDim2.new(0, 80, 0, 80)
 titleButton.BackgroundTransparency = 1
-titleButton.Image = "rbxassetid://116269572976664"
+titleButton.Image = "rbxassetid://116269572976664" -- ID original da caveira
 titleButton.ScaleType = Enum.ScaleType.Fit
 titleButton.Active = true
 titleButton.Draggable = true
@@ -703,7 +713,7 @@ mm2AutoFarmBtn.MouseButton1Click:Connect(function()
 	mm2AutoFarmBtn.BackgroundColor3 = mm2AutoFarmAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(0, 0, 0)
 end)
 
--- SISTEMA DE AUTO FARM COM VOO SUAVE E ESTÁVEL (CORRIGIDO PARA NÃO VOAR PARA CIMA)
+-- SISTEMA DE AUTO FARM COM VOO SUAVE E ESTÁVEL (CORRIGIDO)
 task.spawn(function()
 	while true do
 		task.wait(0.03)
