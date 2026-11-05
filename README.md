@@ -204,6 +204,8 @@ local mm2InocenteAtivo = false
 local tpAutogunAtivo = false
 local aimbotApenasAssassinoAtivo = false
 local mm2AutoFarmAtivo = false
+local autoKillAssassinoAtivo = false
+local autoKillAllMurderAtivo = false
 local mm2Boxes = {}
 local mm2Tags = {}
 local mm2TracerLines = {}
@@ -226,6 +228,35 @@ local estadoCicloTp = 1
 local mm2EspArmaAtivo = false
 local highlightArma = nil
 local tagArma = nil
+
+local function detectarPapelMM2(plr)
+	local char = plr.Character
+	local backpack = plr:FindFirstChildOfClass("Backpack")
+	local temFaca, temArma = false, false
+	
+	local function verificarObjeto(obj)
+		if obj:IsA("Tool") then
+			local nome = obj.Name:lower()
+			if nome:find("knife") or nome:find("faca") then
+				temFaca = true
+			elseif nome:find("gun") or nome:find("revolver") or nome:find("arma") then
+				temArma = true
+			end
+		end
+	end
+	
+	if char then
+		for _, v in pairs(char:GetChildren()) do verificarObjeto(v) end
+	end
+	if backpack then
+		for _, v in pairs(backpack:GetChildren()) do verificarObjeto(v) end
+	end
+	
+	if temFaca then return "Murderer"
+	elseif temArma then return "Sheriff"
+	end
+	return "Innocent"
+end
 
 local function atualizarEspArma()
 	local gunObj = nil
@@ -399,7 +430,7 @@ local abaScripts = criarAreaConteudo()
 abaScripts.CanvasSize = UDim2.new(0, 0, 0, 400)
 
 local abaMm2 = criarAreaConteudo()
-abaMm2.CanvasSize = UDim2.new(0, 0, 0, 460)
+abaMm2.CanvasSize = UDim2.new(0, 0, 0, 560)
 
 local abaInuteis = criarAreaConteudo()
 abaInuteis.CanvasSize = UDim2.new(0, 0, 0, 300)
@@ -617,9 +648,13 @@ local espArmaBtn = criarBtn(abaMm2, "ESP da Arma do Xerife: OFF", UDim2.new(0, 0
 local killAllFacaBtn = criarBtn(abaMm2, "Puxar Hitbox p/ Mim (Murder Kill All)", UDim2.new(0, 0, 0, 175))
 local aimbotAssassinoBtn = criarBtn(abaMm2, "Aimbot Apenas no Assassino: OFF", UDim2.new(0, 0, 0, 210))
 local mm2AutoFarmBtn = criarBtn(abaMm2, "Auto Farm: OFF", UDim2.new(0, 0, 0, 245))
+local autoKillAssassinoBtn = criarBtn(abaMm2, "Auto Kill Assassino: OFF", UDim2.new(0, 0, 0, 280))
+local autoKillAllMurderBtn = criarBtn(abaMm2, "Auto Kill All Murder: OFF", UDim2.new(0, 0, 0, 315))
 
 killAllFacaBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
 mm2AutoFarmBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+autoKillAssassinoBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+autoKillAllMurderBtn.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 
 mm2AssassinoBtn.MouseButton1Click:Connect(function()
 	mm2AssassinoAtivo = not mm2AssassinoAtivo
@@ -669,6 +704,18 @@ mm2AutoFarmBtn.MouseButton1Click:Connect(function()
 	mm2AutoFarmAtivo = not mm2AutoFarmAtivo
 	mm2AutoFarmBtn.Text = mm2AutoFarmAtivo and "Auto Farm: ON" or "Auto Farm: OFF"
 	mm2AutoFarmBtn.BackgroundColor3 = mm2AutoFarmAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(0, 0, 0)
+end)
+
+autoKillAssassinoBtn.MouseButton1Click:Connect(function()
+	autoKillAssassinoAtivo = not autoKillAssassinoAtivo
+	autoKillAssassinoBtn.Text = autoKillAssassinoAtivo and "Auto Kill Assassino: ON" or "Auto Kill Assassino: OFF"
+	autoKillAssassinoBtn.BackgroundColor3 = autoKillAssassinoAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(0, 0, 0)
+end)
+
+autoKillAllMurderBtn.MouseButton1Click:Connect(function()
+	autoKillAllMurderAtivo = not autoKillAllMurderAtivo
+	autoKillAllMurderBtn.Text = autoKillAllMurderAtivo and "Auto Kill All Murder: ON" or "Auto Kill All Murder: OFF"
+	autoKillAllMurderBtn.BackgroundColor3 = autoKillAllMurderAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(0, 0, 0)
 end)
 
 -- SISTEMA DE AUTO FARM
@@ -742,6 +789,78 @@ task.spawn(function()
 	end
 end)
 
+-- SISTEMA DE AUTO KILL CORRIGIDO E OTIMIZADO PARA ALVOS EM MOVIMENTO
+task.spawn(function()
+	while true do
+		task.wait(0.04)
+		pcall(function()
+			local meuChar = p.Character
+			local hrp = meuChar and meuChar:FindFirstChild("HumanoidRootPart")
+			local hum = meuChar and meuChar:FindFirstChildOfClass("Humanoid")
+			if not hrp or not hum or hum.Health <= 0 then return end
+			
+			local meuPapel = detectarPapelMM2(p)
+			
+			-- 1. Auto Kill Assassino (Se você for Xerife / tiver a arma)
+			if autoKillAssassinoAtivo and (meuPapel == "Sheriff" or meuChar:FindFirstChild("Gun") or (p:FindFirstChildOfClass("Backpack") and p.Backpack:FindFirstChild("Gun"))) then
+				for _, plr in pairs(Pessoas:GetPlayers()) do
+					if plr ~= p and detectarPapelMM2(plr) == "Murderer" and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+						local alvoHrp = plr.Character.HumanoidRootPart
+						
+						-- PREVISÃO DE MOVIMENTO: Antecipa para onde o assassino está correndo e cola nele
+						local velocidadeAlvo = alvoHrp.AssemblyLinearVelocity
+						hrp.CFrame = (alvoHrp.CFrame + (velocidadeAlvo * 0.08)) * CFrame.new(0, 0, 2.2)
+						
+						-- Equipa a arma automaticamente se estiver guardada
+						local tool = meuChar:FindFirstChildOfClass("Tool")
+						if not tool or (tool.Name ~= "Gun" and not tool.Name:lower():find("gun")) then
+							for _, item in pairs(p.Backpack:GetChildren()) do
+								if item:IsA("Tool") and (item.Name == "Gun" or item.Name:lower():find("gun") or item.Name:lower():find("revolver")) then
+									item.Parent = meuChar
+									tool = item
+									break
+								end
+							end
+						end
+						
+						-- Dispara instantaneamente travando a mira no tronco do assassino
+						if tool and tool.Parent == meuChar then
+							Camera.CFrame = CFrame.new(Camera.CFrame.Position, alvoHrp.Position)
+							tool:Activate()
+						end
+						break
+					end
+				end
+			end
+			
+			-- 2. Auto Kill All Murder (Se você for o Assassino)
+			if autoKillAllMurderAtivo and meuPapel == "Murderer" then
+				local tool = meuChar:FindFirstChildOfClass("Tool")
+				if not tool then
+					for _, item in pairs(p.Backpack:GetChildren()) do
+						if item:IsA("Tool") and (item.Name:lower():find("knife") or item.Name:lower():find("faca")) then
+							item.Parent = meuChar
+							tool = item
+							break
+						end
+					end
+				end
+				
+				if tool then
+					for _, plr in pairs(Pessoas:GetPlayers()) do
+						if plr ~= p and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+							local alvHrp = plr.Character.HumanoidRootPart
+							alvHrp.CFrame = hrp.CFrame * CFrame.new(0, 0, -2)
+							alvHrp.CanCollide = false
+						end
+					end
+					tool:Activate()
+				end
+			end
+		end)
+	end
+end)
+
 killAllFacaBtn.MouseButton1Click:Connect(function()
 	pcall(function()
 		local meuChar = p.Character
@@ -773,35 +892,6 @@ killAllFacaBtn.MouseButton1Click:Connect(function()
 		end
 	end)
 end)
-
-local function detectarPapelMM2(plr)
-	local char = plr.Character
-	local backpack = plr:FindFirstChildOfClass("Backpack")
-	local temFaca, temArma = false, false
-	
-	local function verificarObjeto(obj)
-		if obj:IsA("Tool") then
-			local nome = obj.Name:lower()
-			if nome:find("knife") or nome:find("faca") then
-				temFaca = true
-			elseif nome:find("gun") or nome:find("revolver") or nome:find("arma") then
-				temArma = true
-			end
-		end
-	end
-	
-	if char then
-		for _, v in pairs(char:GetChildren()) do verificarObjeto(v) end
-	end
-	if backpack then
-		for _, v in pairs(backpack:GetChildren()) do verificarObjeto(v) end
-	end
-	
-	if temFaca then return "Murderer"
-	elseif temArma then return "Sheriff"
-	end
-	return "Innocent"
-end
 
 -- ==================== CHAMS MM2 & LOOP ====================
 RunService.RenderStepped:Connect(function()
