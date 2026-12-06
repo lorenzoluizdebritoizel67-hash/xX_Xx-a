@@ -1,5 +1,6 @@
 -- ==================== SISTEMA DE KEY (PRIMEIRO) ====================
 local KEY_CORRETA = "157"
+local VERSAO_HUB = "v85" -- Mude aqui para v85, v86... a cada update
 local p = game.Players.LocalPlayer
 local PlayerGui = p:WaitForChild("PlayerGui")
 
@@ -101,7 +102,7 @@ local textoVersao = Instance.new("TextLabel", fundoPreto)
 textoVersao.Size = UDim2.new(1, 0, 0.1, 0)
 textoVersao.Position = UDim2.new(0, 0, 0.58, 0)
 textoVersao.BackgroundTransparency = 1
-textoVersao.Text = "Versão: v79"
+textoVersao.Text = "Versão: " .. VERSAO_HUB
 textoVersao.TextColor3 = Color3.fromRGB(200, 200, 200)
 textoVersao.TextSize = 24
 textoVersao.Font = Enum.Font.Code
@@ -198,51 +199,104 @@ local function addCorner(parent, radius)
 	return corner
 end
 
--- ==================== FUNÇÃO DE FLING MELHORADA ====================
+-- ==================== FUNÇÃO DE FLING (PARADO + EM MOVIMENTO) ====================
+local flingEmAndamento = false
+
 local function FlingNoAlvo(alvoPlayer)
+	if flingEmAndamento then return end
+
 	local char = p.Character
 	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local meuHum = char and char:FindFirstChildOfClass("Humanoid")
 	local alvoChar = alvoPlayer and alvoPlayer.Character
 	local alvoHrp = alvoChar and alvoChar:FindFirstChild("HumanoidRootPart")
-	
-	if not hrp or not alvoHrp then return end
-	
-	local posOriginal = hrp.CFrame
-	local bv = Instance.new("BodyVelocity")
-	bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-	bv.Velocity = Vector3.new(0, 0, 0)
-	bv.Parent = hrp
-	
-	local bav = Instance.new("BodyAngularVelocity")
-	bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-	bav.AngularVelocity = Vector3.new(99999, 99999, 99999)
-	bav.Parent = hrp
-	
-	local tempoInicio = tick()
-	local conexaoFling
-	conexaoFling = RunService.RenderStepped:Connect(function()
-		if char then
-			for _, part in pairs(char:GetDescendants()) do
-				if part:IsA("BasePart") then part.CanCollide = false end
-			end
+	local alvoHum = alvoChar and alvoChar:FindFirstChildOfClass("Humanoid")
+	if not hrp or not meuHum or not alvoHrp or not alvoHum then return end
+
+	flingEmAndamento = true
+
+	task.spawn(function()
+		-- Salva a posição original e calcula 5 bonecos R6 acima (5 x 5 studs = 25 studs)
+		local posRetorno = hrp.CFrame + Vector3.new(0, 25, 0)
+		local alturaOriginal = Workspace.FallenPartsDestroyHeight
+		pcall(function() Workspace.FallenPartsDestroyHeight = 0/0 end)
+
+		local bt = Instance.new("BodyThrust")
+		bt.Force = Vector3.new(9e9, 9e9, 9e9)
+		bt.Location = hrp.Position
+		bt.Parent = hrp
+
+		local function fase(offset: CFrame, rot: CFrame)
+			hrp.CFrame = CFrame.new(alvoHrp.Position) * offset * rot
+			hrp.AssemblyLinearVelocity = Vector3.new(9e7, 9e8, 9e7)
+			hrp.AssemblyAngularVelocity = Vector3.new(9e8, 9e8, 9e8)
+			RunService.Heartbeat:Wait()
 		end
-		
-		if not hrp or not hrp.Parent or not alvoHrp or not alvoHrp.Parent or tick() - tempoInicio > 1.5 then
-			if bv then bv:Destroy() end
-			if bav then bav:Destroy() end
-			if conexaoFling then conexaoFling:Disconnect() end
-			pcall(function()
-				hrp.CFrame = posOriginal
-				hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-				hrp.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
-			end)
-		else
-			pcall(function()
+
+		pcall(function()
+			Camera.CameraSubject = alvoHum
+			local inicio = tick()
+			local angulo = 0
+
+			while tick() - inicio < 2.5 do
+				if not hrp.Parent or not alvoHrp.Parent or alvoHum.Health <= 0 then break end
+				if alvoHrp.AssemblyLinearVelocity.Magnitude > 400 then break end
+
+				for _, parte in ipairs(char:GetDescendants()) do
+					if parte:IsA("BasePart") then parte.CanCollide = false end
+				end
+
 				local vel = alvoHrp.AssemblyLinearVelocity
-				hrp.CFrame = alvoHrp.CFrame + (vel * 0.08)
-				hrp.AssemblyLinearVelocity = Vector3.new(99999, 99999, 99999)
-			end)
-		end
+				local velH = Vector3.new(vel.X, 0, vel.Z).Magnitude
+
+				if velH < 6 and math.abs(vel.Y) < 6 then
+					angulo += 100
+					fase(CFrame.new(0, 1.5, 0), CFrame.Angles(math.rad(angulo), 0, 0))
+					fase(CFrame.new(0, -1.5, 0), CFrame.Angles(math.rad(angulo), 0, 0))
+					fase(CFrame.new(2.25, 1.5, -2.25), CFrame.Angles(math.rad(angulo), 0, 0))
+					fase(CFrame.new(-2.25, -1.5, 2.25), CFrame.Angles(math.rad(angulo), 0, 0))
+				else
+					local lead = alvoHum.MoveDirection * (velH / 1.25) + Vector3.new(0, vel.Y / 8, 0)
+					local ws = math.max(alvoHum.WalkSpeed, 8)
+					fase(CFrame.new(0, 1.5, ws) + lead, CFrame.Angles(math.rad(90), 0, 0))
+					fase(CFrame.new(0, -1.5, -ws) + lead, CFrame.Angles(0, 0, 0))
+					fase(CFrame.new(0, 1.5, ws) + lead, CFrame.Angles(math.rad(90), 0, 0))
+					fase(CFrame.new(0, 1.5, 0) + lead, CFrame.Angles(math.rad(90), 0, 0))
+					fase(CFrame.new(0, -1.5, 0) + lead, CFrame.Angles(0, 0, 0))
+					fase(CFrame.new(0, -1.5, 0) + lead, CFrame.Angles(math.rad(90), 0, 0))
+				end
+			end
+		end)
+
+		-- Limpeza, reativação da colisão e teleporte para 5 bonecos R6 acima (25 studs)
+		pcall(function() bt:Destroy() end)
+		pcall(function()
+			if char then
+				for _, parte in ipairs(char:GetDescendants()) do
+					if parte:IsA("BasePart") and parte.Name ~= "HumanoidRootPart" then
+						parte.CanCollide = true
+					end
+				end
+			end
+
+			local t0 = tick()
+			repeat
+				if hrp and hrp.Parent then
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					hrp.AssemblyAngularVelocity = Vector3.zero
+					hrp.CFrame = posRetorno
+				end
+				RunService.Heartbeat:Wait()
+			until tick() - t0 > 0.45
+
+			if meuHum and meuHum.Parent then
+				meuHum:ChangeState(Enum.HumanoidStateType.GettingUp)
+				Camera.CameraSubject = meuHum
+			end
+		end)
+		pcall(function() Workspace.FallenPartsDestroyHeight = alturaOriginal end)
+
+		flingEmAndamento = false
 	end)
 end
 
@@ -272,7 +326,6 @@ local aguardandoTecla = false
 local temaAtual = "padrao"
 local painelIniciarFechado = true
 local caveiraVisivelAtiva = true
-local hstBotaoRemovido = false
 local botoesHudEscondidos = false
 
 -- MM2 ESP & RECURSOS
@@ -514,7 +567,7 @@ strokeMain.Color = Color3.fromRGB(255, 0, 0)
 local titulo = Instance.new("TextLabel", f)
 titulo.Size = UDim2.new(1, -40, 0, 30)
 titulo.Position = UDim2.new(0, 10, 0, 5)
-titulo.Text = "xX_Xx Hub v79"
+titulo.Text = "xX_Xx Hub " .. VERSAO_HUB
 titulo.Font = Enum.Font.Code
 titulo.TextSize = 16
 titulo.TextColor3 = Color3.fromRGB(255, 0, 0)
@@ -563,7 +616,7 @@ local abaInuteis = criarAreaConteudo()
 abaInuteis.CanvasSize = UDim2.new(0, 0, 0, 300)
 
 local abaConfig = criarAreaConteudo()
-abaConfig.CanvasSize = UDim2.new(0, 0, 0, 660)
+abaConfig.CanvasSize = UDim2.new(0, 0, 0, 540)
 
 -- ==================== PAINEL DAS ABAS ====================
 local sidebar = Instance.new("Frame", f)
@@ -821,13 +874,6 @@ espArmaBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
-aimbotAssassinoBtn.MouseButton1Click:Connect(function()
-	aimbotApenasAssassinoAtivo = not aimbotApenasAssassinoAtivo
-	aimbotAssassinoBtn.Text = aimbotApenasAssassinoAtivo and "Aimbot Apenas no Assassino: ON" or "Aimbot Apenas no Assassino: OFF"
-	aimbotAssassinoBtn.BackgroundColor3 = aimbotApenasAssassinoAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(25, 25, 25)
-	fovCircle.Visible = aimbotApenasAssassinoAtivo or aimbotAtivo
-end)
-
 mm2AutoFarmBtn.MouseButton1Click:Connect(function()
 	mm2AutoFarmAtivo = not mm2AutoFarmAtivo
 	mm2AutoFarmBtn.Text = mm2AutoFarmAtivo and "Auto Farm: ON" or "Auto Farm: OFF"
@@ -927,21 +973,10 @@ local function obterOuEquiparArma(meuChar, hum)
 	return nil
 end
 
-local function calcularPontoMiraAssassino(alvoChar, alvoPart)
-	local head = alvoChar and alvoChar:FindFirstChild("Head")
-	local tronco = alvoChar and (alvoChar:FindFirstChild("UpperTorso") or alvoChar:FindFirstChild("Torso") or alvoPart)
-	local parteBase = head or tronco or alvoPart
-	local posBase = parteBase.Position
-	local vel = alvoPart.AssemblyLinearVelocity
-
-	local leadX = math.clamp(vel.X * 0.04, -2.2, 2.2)
-	local leadZ = math.clamp(vel.Z * 0.04, -2.2, 2.2)
-	local leadY = math.clamp(vel.Y * 0.015, -1.0, 1.0)
-
-	return Vector3.new(posBase.X + leadX, posBase.Y + leadY, posBase.Z + leadZ)
+local function pegarTronco(char)
+	return char and (char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart"))
 end
 
--- ==================== AUTO KILL ASSASSINO ====================
 local function buscarAssassinoVivo()
 	for _, plr in pairs(Pessoas:GetPlayers()) do
 		if plr ~= p and plr.Character and detectarPapelMM2(plr) == "Murderer" then
@@ -957,55 +992,231 @@ local function buscarAssassinoVivo()
 	return nil, nil, nil
 end
 
+-- ==================== TIRO DIRETO + PREDIÇÃO (NOVO) ====================
+local Stats = game:GetService("Stats")
+local ATRASO_EXTRA = 0.10 -- sobe se o tiro passa ATRÁS do assassino, desce se passa NA FRENTE
+
+local miraSilenciosa = nil   -- Vector3 da mira prevista (só durante o tiro)
+local parteSilenciosa = nil  -- parte do assassino (para Mouse.Target)
+
+-- Fallback: faz o jogo ler Mouse.Hit / Mouse.Target apontando pro assassino durante o tiro
+pcall(function()
+	if type(hookmetamethod) ~= "function" then return end
+	local wrap = newcclosure or function(fn) return fn end
+	local antigoIndex
+	antigoIndex = hookmetamethod(game, "__index", wrap(function(self, key)
+		if miraSilenciosa and self == Mouse and not (checkcaller and checkcaller()) then
+			if key == "Hit" then
+				return CFrame.new(miraSilenciosa)
+			elseif key == "Target" and parteSilenciosa then
+				return parteSilenciosa
+			end
+		end
+		return antigoIndex(self, key)
+	end))
+end)
+
+local function pegarPing(): number
+	local ok, v = pcall(function()
+		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+	end)
+	if ok and type(v) == "number" then
+		return v / 1000
+	end
+	return 0.1
+end
+
+-- Onde o assassino vai estar quando o tiro chegar (correndo, pulando, ou os dois)
+local function preverPosicaoAssassino(alvoChar, alvoHum)
+	local tronco = pegarTronco(alvoChar)
+	if not tronco then return nil end
+
+	local vel = tronco.AssemblyLinearVelocity
+	local velH = Vector3.new(vel.X, 0, vel.Z)
+
+	if velH.Magnitude < 1 and alvoHum.MoveDirection.Magnitude > 0 then
+		velH = alvoHum.MoveDirection * alvoHum.WalkSpeed
+	end
+
+	local t = pegarPing() + ATRASO_EXTRA
+	local pos = tronco.Position + velH * t
+
+	if alvoHum.FloorMaterial == Enum.Material.Air then
+		local dy = vel.Y * t - 0.5 * Workspace.Gravity * t * t
+		pos += Vector3.new(0, math.clamp(dy, -6, 6), 0)
+	end
+
+	return pos
+end
+
+-- Atira direto, sem depender de toque na tela
+local function dispararArmaDireto(arma, origem: Vector3, alvoPos: Vector3, alvoParte)
+	miraSilenciosa = alvoPos
+	parteSilenciosa = alvoParte
+
+	-- remote novo: Gun.Shoot
+	local shoot = arma:FindFirstChild("Shoot")
+	if shoot and shoot:IsA("RemoteEvent") then
+		pcall(function()
+			shoot:FireServer(CFrame.new(origem), CFrame.new(alvoPos))
+		end)
+	end
+
+	-- remote antigo: Gun.KnifeLocal.CreateBeam.RemoteFunction
+	local kl = arma:FindFirstChild("KnifeLocal")
+	local cb = kl and kl:FindFirstChild("CreateBeam")
+	local rf = cb and cb:FindFirstChild("RemoteFunction")
+	if rf then
+		task.spawn(function()
+			pcall(function()
+				rf:InvokeServer(1, alvoPos, "AH2")
+			end)
+		end)
+	end
+
+	-- Activate com o hook do Mouse.Hit ativo (cobre o caso dos nomes de remote terem mudado)
+	pcall(function() arma:Activate() end)
+
+	task.delay(0.35, function()
+		miraSilenciosa = nil
+		parteSilenciosa = nil
+	end)
+end
+
+-- ==================== AIMBOT ASSASSINO (ATIRA AUTOMÁTICO) ====================
+local cooldownAimbotAssassino = 0
+local AIMBOT_EXIGE_LINHA_LIVRE = true -- true = não atira se tiver parede entre você e o assassino
+
+aimbotAssassinoBtn.MouseButton1Click:Connect(function()
+	aimbotApenasAssassinoAtivo = not aimbotApenasAssassinoAtivo
+	aimbotAssassinoBtn.Text = aimbotApenasAssassinoAtivo and "Aimbot Apenas no Assassino: ON" or "Aimbot Apenas no Assassino: OFF"
+	aimbotAssassinoBtn.BackgroundColor3 = aimbotApenasAssassinoAtivo and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(25, 25, 25)
+	fovCircle.Visible = aimbotApenasAssassinoAtivo or aimbotAtivo
+end)
+
 task.spawn(function()
 	while true do
 		task.wait(0.05)
-		if autoKillAssassinoAtivo then
-			pcall(function()
-				local meuChar = p.Character
-				local hrp = meuChar and meuChar:FindFirstChild("HumanoidRootPart")
-				local hum = meuChar and meuChar:FindFirstChildOfClass("Humanoid")
-				if not hrp or not hum or hum.Health <= 0 then
-					executandoTpTiroRetorno = false
-					return
-				end
 
-				local armaAtual = obterOuEquiparArma(meuChar, hum)
-				if not armaAtual then
-					executandoTpTiroRetorno = false
-					return
-				end
+		if not aimbotApenasAssassinoAtivo or executandoTpTiroRetorno or tick() < cooldownAimbotAssassino then
+			continue
+		end
 
-				local alvoPlr, alvoHum, alvoPart = buscarAssassinoVivo()
-				if not alvoPart or not alvoHum or alvoHum.Health <= 0 then
-					executandoTpTiroRetorno = false
-					return
-				end
+		local meuChar = p.Character
+		local hrp = meuChar and meuChar:FindFirstChild("HumanoidRootPart")
+		local meuHum = meuChar and meuChar:FindFirstChildOfClass("Humanoid")
+		if not hrp or not meuHum or meuHum.Health <= 0 then continue end
 
-				executandoTpTiroRetorno = true
-				local pontoMira = calcularPontoMiraAssassino(alvoPlr.Character, alvoPart)
-				local posTiro = alvoPart.CFrame * CFrame.new(0, 0.3, 4.2)
+		-- Só atira se você for o Xerife/Herói (tem arma)
+		if detectarPapelMM2(p) ~= "Sheriff" then continue end
 
+		local alvoPlr, alvoHum, alvoPart = buscarAssassinoVivo()
+		if not alvoPlr or not alvoHum or not alvoPart then continue end
+
+		local arma = obterOuEquiparArma(meuChar, meuHum)
+		if not arma then continue end
+
+		local prev = preverPosicaoAssassino(alvoPlr.Character, alvoHum)
+		if not prev then continue end
+
+		-- só atira se o assassino estiver visível na tela
+		local _, naTela = Camera:WorldToViewportPoint(alvoPart.Position)
+		if not naTela then continue end
+
+		-- e sem parede no meio (desligue com AIMBOT_EXIGE_LINHA_LIVRE = false)
+		if AIMBOT_EXIGE_LINHA_LIVRE then
+			local paramsVisao = RaycastParams.new()
+			paramsVisao.FilterType = Enum.RaycastFilterType.Exclude
+			paramsVisao.FilterDescendantsInstances = { meuChar, alvoPlr.Character }
+			local origemVisao = Camera.CFrame.Position
+			if Workspace:Raycast(origemVisao, alvoPart.Position - origemVisao, paramsVisao) then
+				continue
+			end
+		end
+
+		if arma.Parent ~= meuChar then
+			pcall(function() meuHum:EquipTool(arma) end)
+			task.wait(0.08)
+		end
+
+		dispararArmaDireto(arma, hrp.Position + Vector3.new(0, 1.5, 0), prev, pegarTronco(alvoPlr.Character))
+		cooldownAimbotAssassino = tick() + 0.5
+	end
+end)
+
+-- ==================== AUTO KILL ASSASSINO (TIRO DIRETO + PREDIÇÃO) ====================
+local cooldownTiro = 0
+
+task.spawn(function()
+	while true do
+		task.wait(0.03)
+
+		if not autoKillAssassinoAtivo or executandoTpTiroRetorno or tick() < cooldownTiro then
+			continue
+		end
+
+		local meuChar = p.Character
+		local hrp = meuChar and meuChar:FindFirstChild("HumanoidRootPart")
+		local meuHum = meuChar and meuChar:FindFirstChildOfClass("Humanoid")
+		if not hrp or not meuHum or meuHum.Health <= 0 then continue end
+
+		local alvoPlr, alvoHum, alvoPart = buscarAssassinoVivo()
+		if not alvoPlr or not alvoHum or not alvoPart then continue end
+
+		local arma = obterOuEquiparArma(meuChar, meuHum)
+		if not arma then continue end
+
+		executandoTpTiroRetorno = true
+		local posOriginal = hrp.CFrame
+
+		pcall(function()
+			local alvoChar = alvoPlr.Character
+			local prev = preverPosicaoAssassino(alvoChar, alvoHum)
+			if not prev then return end
+
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { meuChar, alvoChar }
+
+			local origem = hrp.Position + Vector3.new(0, 1.5, 0)
+			local bloqueado = Workspace:Raycast(origem, prev - origem, params) ~= nil
+			local teleportou = false
+
+			-- parede no caminho: vai para trás do assassino só nesse caso
+			if bloqueado then
+				local dir = (prev - hrp.Position).Unit
+				local posTiro = prev - dir * 8
 				hrp.AssemblyLinearVelocity = Vector3.zero
 				hrp.AssemblyAngularVelocity = Vector3.zero
-				hrp.CFrame = CFrame.lookAt(posTiro.Position, pontoMira)
-				Camera.CameraType = Enum.CameraType.Scriptable
-				Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, pontoMira)
-
-				if armaAtual.Parent == meuChar then
-					armaAtual:Activate()
-				end
-				task.wait(0.06)
-				Camera.CameraType = Enum.CameraType.Custom
-			end)
-		else
-			if executandoTpTiroRetorno then
-				pcall(function()
-					Camera.CameraType = Enum.CameraType.Custom
-				end)
+				hrp.CFrame = CFrame.lookAt(posTiro, prev)
+				teleportou = true
+				origem = posTiro + Vector3.new(0, 1.5, 0)
+				task.wait(0.05)
+				prev = preverPosicaoAssassino(alvoChar, alvoHum) or prev
 			end
-			executandoTpTiroRetorno = false
-		end
+
+			if arma.Parent ~= meuChar then
+				meuHum:EquipTool(arma)
+				task.wait(0.08)
+			end
+
+			dispararArmaDireto(arma, origem, prev, pegarTronco(alvoChar))
+
+			if teleportou then
+				task.wait(0.12)
+			end
+		end)
+
+		pcall(function()
+			if hrp and hrp.Parent then
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				hrp.CFrame = posOriginal
+			end
+		end)
+
+		cooldownTiro = tick() + 0.45
+		executandoTpTiroRetorno = false
 	end
 end)
 
@@ -1192,15 +1403,7 @@ UIS.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
-local togglePainelInicioBtn = criarBtn(abaConfig, "Painel Fechado ao Iniciar: ON", UDim2.new(0, 0, 0, 57))
-togglePainelInicioBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
-togglePainelInicioBtn.MouseButton1Click:Connect(function()
-	painelIniciarFechado = not painelIniciarFechado
-	togglePainelInicioBtn.Text = painelIniciarFechado and "Painel Fechado ao Iniciar: ON" or "Painel Fechado ao Iniciar: OFF"
-	togglePainelInicioBtn.BackgroundColor3 = painelIniciarFechado and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(25, 25, 25)
-end)
-
-local toggleCaveiraBtn = criarBtn(abaConfig, "Caveira Invisível: OFF", UDim2.new(0, 0, 0, 92))
+local toggleCaveiraBtn = criarBtn(abaConfig, "Caveira Invisível: OFF", UDim2.new(0, 0, 0, 57))
 toggleCaveiraBtn.MouseButton1Click:Connect(function()
 	if titleButton then
 		caveiraVisivelAtiva = not caveiraVisivelAtiva
@@ -1210,21 +1413,7 @@ toggleCaveiraBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
-local removerHstBtn = criarBtn(abaConfig, "Tirar Botão HST: OFF", UDim2.new(0, 0, 0, 127))
-removerHstBtn.MouseButton1Click:Connect(function()
-	if not hstBotaoRemovido then
-		hstBotaoRemovido = true
-		if titleButton then
-			titleButton.Visible = false
-			titleButton:Destroy()
-			titleButton = nil
-		end
-		removerHstBtn.Text = "Tirar Botão HST: REMOVIDO"
-		removerHstBtn.BackgroundColor3 = Color3.fromRGB(180, 0, 0)
-	end
-end)
-
-local esconderBotoesHudBtn = criarBtn(abaConfig, "Esconder Botões na Tela: OFF", UDim2.new(0, 0, 0, 162))
+local esconderBotoesHudBtn = criarBtn(abaConfig, "Esconder Botões na Tela: OFF", UDim2.new(0, 0, 0, 92))
 esconderBotoesHudBtn.MouseButton1Click:Connect(function()
 	botoesHudEscondidos = not botoesHudEscondidos
 	esconderBotoesHudBtn.Text = botoesHudEscondidos and "Esconder Botões na Tela: ON" or "Esconder Botões na Tela: OFF"
@@ -1239,7 +1428,7 @@ end)
 
 local lblTemas = Instance.new("TextLabel", abaConfig)
 lblTemas.Size = UDim2.new(1, 0, 0, 20)
-lblTemas.Position = UDim2.new(0, 0, 0, 198)
+lblTemas.Position = UDim2.new(0, 0, 0, 128)
 lblTemas.Text = "--- ESTILOS DE TEMA ---"
 lblTemas.Font = Enum.Font.Code
 lblTemas.TextSize = 12
@@ -1247,20 +1436,20 @@ lblTemas.TextColor3 = Color3.fromRGB(255, 255, 255)
 lblTemas.BackgroundTransparency = 1
 lblTemas.ZIndex = 5
 
-local btnTemaHacker = criarBtn(abaConfig, "💻 Tema Hacker", UDim2.new(0, 0, 0, 223))
-local btnTemaMinecraft = criarBtn(abaConfig, "⛏️ Tema Minecraft", UDim2.new(0, 0, 0, 258))
-local btnTemaTubers = criarBtn(abaConfig, "👺 Tema Tubers93", UDim2.new(0, 0, 0, 293))
-local btnTemaPadrao = criarBtn(abaConfig, "🔄 Tema Padrão (RGB)", UDim2.new(0, 0, 0, 328))
+local btnTemaHacker = criarBtn(abaConfig, "💻 Tema Hacker", UDim2.new(0, 0, 0, 153))
+local btnTemaMinecraft = criarBtn(abaConfig, "⛏️ Tema Minecraft", UDim2.new(0, 0, 0, 188))
+local btnTemaTubers = criarBtn(abaConfig, "👺 Tema Tubers93", UDim2.new(0, 0, 0, 223))
+local btnTemaPadrao = criarBtn(abaConfig, "🔄 Tema Padrão (RGB)", UDim2.new(0, 0, 0, 258))
 
 btnTemaHacker.MouseButton1Click:Connect(function() aplicarTema("hacker") end)
 btnTemaMinecraft.MouseButton1Click:Connect(function() aplicarTema("minecraft") end)
 btnTemaTubers.MouseButton1Click:Connect(function() aplicarTema("tubers93") end)
 btnTemaPadrao.MouseButton1Click:Connect(function() aplicarTema("padrao") end)
 
-local corPainelBtn = criarBtn(abaConfig, "Cor do Painel: RGB 🌈", UDim2.new(0, 0, 0, 368))
+local corPainelBtn = criarBtn(abaConfig, "Cor do Painel: RGB 🌈", UDim2.new(0, 0, 0, 298))
 local subMenuCores = Instance.new("Frame", abaConfig)
 subMenuCores.Size = UDim2.new(1, 0, 0, 190)
-subMenuCores.Position = UDim2.new(0, 0, 0, 400)
+subMenuCores.Position = UDim2.new(0, 0, 0, 330)
 subMenuCores.BackgroundTransparency = 1
 subMenuCores.Visible = false
 subMenuCores.ZIndex = 5
@@ -1385,9 +1574,9 @@ addCorner(viewMiniBtn, 5)
 local flingMiniBtn = Instance.new("TextButton", miniPainel)
 flingMiniBtn.Size = UDim2.new(0.29, 0, 0, 28)
 flingMiniBtn.Position = UDim2.new(0.68, 0, 0, 28)
-flingMiniBtn.Text = "Fase de desenvolvimento"
+flingMiniBtn.Text = "Fling"
 flingMiniBtn.Font = Enum.Font.Code
-flingMiniBtn.TextSize = 6
+flingMiniBtn.TextSize = 10
 flingMiniBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 flingMiniBtn.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
 flingMiniBtn.BorderSizePixel = 0
@@ -2014,10 +2203,6 @@ RunService.RenderStepped:Connect(function()
 	if not executandoTpTiroRetorno then
 		if aimbotApenasAssassinoAtivo then
 			fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-			local alvoParte = obterAlvoAssassinoMM2()
-			if alvoParte then
-				Camera.CFrame = CFrame.new(Camera.CFrame.Position, alvoParte.Position)
-			end
 		elseif aimbotAtivo then
 			fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
 			local alvoParte = obterAlvoAimbotGeral()
