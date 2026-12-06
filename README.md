@@ -1,6 +1,6 @@
 -- ==================== SISTEMA DE KEY (PRIMEIRO) ====================
 local KEY_CORRETA = "157"
-local VERSAO_HUB = "v87" -- Mude aqui para v88, v89... a cada update
+local VERSAO_HUB = "v89" -- Mude aqui para v90, v91... a cada update
 local p = game.Players.LocalPlayer
 local PlayerGui = p:WaitForChild("PlayerGui")
 
@@ -1410,7 +1410,7 @@ xpcall(function()
 		return enviados > 0
 	end
 
-	-- ===================== KILL AURA MURDER 🍴 =====================
+	-- ===================== KILL AURA MURDER 🗡️ =====================
 	-- Alguém na frente: teleporta pra trás da pessoa, esfaqueia e volta pro lugar de origem.
 	task.spawn(function()
 		local cooldown = 0
@@ -1528,7 +1528,7 @@ xpcall(function()
 	end)
 
 	-- ===================== MENU (ABA MURDER MYSTERY) + BOTÕES NA TELA =====================
-	abaMm2.CanvasSize = UDim2.new(0, 0, 0, 770)
+	abaMm2.CanvasSize = UDim2.new(0, 0, 0, 805)
 
 	local function criarRotulo(txt, y)
 		local l = Instance.new("TextLabel", abaMm2)
@@ -1562,23 +1562,32 @@ xpcall(function()
 		autoKillAllMurderAtivo = v
 		visual(autoKillAllMurderBtn, "Auto Kill All Murder", v)
 	end
+	local function setTpAutogun(v)
+		tpAutogunAtivo = v
+		visual(tpAutogunBtn, "TP Autogun", v)
+		if v then
+			local arma = buscarArmaExistente()
+			if arma then executarTpArma(arma) end
+		end
+	end
 
 	criarRotulo("--- BOTÕES NA TELA: XERIFE ---", 382)
 	local btnTelaAimbot = criarBtn(abaMm2, "🎯 Botão na tela: Aimbot Apenas no Assassino: OFF", UDim2.new(0, 0, 0, 404))
 	local btnTelaAutoKill = criarBtn(abaMm2, "🎯☠️ Botão na tela: Auto Kill Assassino: OFF", UDim2.new(0, 0, 0, 439))
-	local btnMoveisXerife = criarBtn(abaMm2, "Botões móveis (Xerife): OFF", UDim2.new(0, 0, 0, 474))
+	local btnTelaAutogun = criarBtn(abaMm2, "🔫 Botão na tela: TP Autogun: OFF", UDim2.new(0, 0, 0, 474))
+	local btnMoveisXerife = criarBtn(abaMm2, "Botões móveis (Xerife): OFF", UDim2.new(0, 0, 0, 509))
 
-	criarRotulo("--- ASSASSINO ---", 514)
-	local killAuraBtn = criarBtn(abaMm2, "🍴 Kill Aura Murder: OFF", UDim2.new(0, 0, 0, 536))
-	local autoFacaBtn = criarBtn(abaMm2, "🔪 Auto Lançar Faca: OFF", UDim2.new(0, 0, 0, 571))
-	local btnTelaFaca = criarBtn(abaMm2, "🔪 Botão na tela: Tacar a Faca: OFF", UDim2.new(0, 0, 0, 606))
-	local btnTelaKillAll = criarBtn(abaMm2, "☠️🔪 Botão na tela: Auto Kill Murder All: OFF", UDim2.new(0, 0, 0, 641))
-	local btnTelaAura = criarBtn(abaMm2, "🗡️ Botão na tela: Kill Aura Murder: OFF", UDim2.new(0, 0, 0, 676))
-	local btnMoveisAssassino = criarBtn(abaMm2, "Botões móveis (Assassino): OFF", UDim2.new(0, 0, 0, 711))
+	criarRotulo("--- ASSASSINO ---", 549)
+	local killAuraBtn = criarBtn(abaMm2, "🗡️ Kill Aura Murder: OFF", UDim2.new(0, 0, 0, 571))
+	local autoFacaBtn = criarBtn(abaMm2, "🔪 Auto Lançar Faca: OFF", UDim2.new(0, 0, 0, 606))
+	local btnTelaFaca = criarBtn(abaMm2, "🔪 Botão na tela: Tacar a Faca: OFF", UDim2.new(0, 0, 0, 641))
+	local btnTelaKillAll = criarBtn(abaMm2, "☠️🔪 Botão na tela: Auto Kill Murder All: OFF", UDim2.new(0, 0, 0, 676))
+	local btnTelaAura = criarBtn(abaMm2, "🗡️ Botão na tela: Kill Aura Murder: OFF", UDim2.new(0, 0, 0, 711))
+	local btnMoveisAssassino = criarBtn(abaMm2, "Botões móveis (Assassino): OFF", UDim2.new(0, 0, 0, 746))
 
 	local function setKillAura(v)
 		MM2Novo.killAura = v
-		visual(killAuraBtn, "🍴 Kill Aura Murder", v)
+		visual(killAuraBtn, "🗡️ Kill Aura Murder", v)
 	end
 	local function setAutoFaca(v)
 		MM2Novo.autoFaca = v
@@ -1630,11 +1639,13 @@ xpcall(function()
 		function() return aimbotApenasAssassinoAtivo end, setAimbot)
 	local flAutoKill = criarFlutuante("🎯☠️", "xerife", 2,
 		function() return autoKillAssassinoAtivo end, setAutoKill)
+	local flAutogun = criarFlutuante("🔫", "xerife", 3,
+		function() return tpAutogunAtivo end, setTpAutogun)
 	local flFaca = criarFlutuante("🔪", "assassino", 1,
 		function() return MM2Novo.autoFaca end, setAutoFaca)
 	local flKillAll = criarFlutuante("☠️🔪", "assassino", 2,
 		function() return autoKillAllMurderAtivo end, setKillAll)
-	local flAura = criarFlutuante("🍴", "assassino", 3,
+	local flAura = criarFlutuante("🗡️", "assassino", 3,
 		function() return MM2Novo.killAura end, setKillAura)
 
 	local function ligarMenuTela(menuBtn, textoBase, fl)
@@ -1645,9 +1656,10 @@ xpcall(function()
 	end
 	ligarMenuTela(btnTelaAimbot, "🎯 Botão na tela: Aimbot Apenas no Assassino", flAimbot)
 	ligarMenuTela(btnTelaAutoKill, "🎯☠️ Botão na tela: Auto Kill Assassino", flAutoKill)
+	ligarMenuTela(btnTelaAutogun, "🔫 Botão na tela: TP Autogun", flAutogun)
 	ligarMenuTela(btnTelaFaca, "🔪 Botão na tela: Tacar a Faca", flFaca)
 	ligarMenuTela(btnTelaKillAll, "☠️🔪 Botão na tela: Auto Kill Murder All", flKillAll)
-	ligarMenuTela(btnTelaAura, "🍴 Botão na tela: Kill Aura Murder", flAura)
+	ligarMenuTela(btnTelaAura, "🗡️ Botão na tela: Kill Aura Murder", flAura)
 
 	local function aplicarMoveis(grupo, v)
 		moveis[grupo] = v
