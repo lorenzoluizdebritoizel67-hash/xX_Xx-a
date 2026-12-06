@@ -1,6 +1,6 @@
 -- ==================== SISTEMA DE KEY (PRIMEIRO) ====================
 local KEY_CORRETA = "157"
-local VERSAO_HUB = "v89" -- Mude aqui para v90, v91... a cada update
+local VERSAO_HUB = "v90" -- Mude aqui para v91, v92... a cada update
 local p = game.Players.LocalPlayer
 local PlayerGui = p:WaitForChild("PlayerGui")
 
@@ -1689,6 +1689,52 @@ xpcall(function()
 	end)
 end, function(erro)
 	warn("[xX_Xx Hub] erro nas funções novas do assassino: " .. tostring(erro))
+end)
+
+-- ==================== SPIN (GIRAR O BONECO) - ABA JOGADOR (NOVO) ====================
+-- Dentro de uma função própria para não estourar o limite de variáveis locais do script.
+xpcall(function()
+	local GRAUS_POR_SEGUNDO_POR_NIVEL = 10 -- nível 100 = 1000 graus/s (~2,8 voltas por segundo)
+	local nivel = 0
+	local autoRotateOriginal = nil
+
+	local spinLabel = criarBtn(abaJogador, "Spin: 0", UDim2.new(0, 0, 0, 422))
+	local spinMenos = criarBtn(abaJogador, "-", UDim2.new(0, 0, 0, 454), UDim2.new(0.5, -4, 0, 28))
+	local spinMais = criarBtn(abaJogador, "+", UDim2.new(0.5, 4, 0, 454), UDim2.new(0.5, -4, 0, 28))
+
+	local function atualizarTexto()
+		spinLabel.Text = "Spin: " .. nivel
+		spinLabel.BackgroundColor3 = nivel > 0 and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(25, 25, 25)
+	end
+
+	spinMais.MouseButton1Click:Connect(function()
+		nivel = math.min(nivel + 10, 100)
+		atualizarTexto()
+	end)
+
+	spinMenos.MouseButton1Click:Connect(function()
+		nivel = math.max(nivel - 10, 0)
+		atualizarTexto()
+	end)
+
+	RunService.Heartbeat:Connect(function(dt)
+		local char = p.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		local h = char and char:FindFirstChildOfClass("Humanoid")
+
+		if nivel > 0 and hrp and h and h.Health > 0 then
+			if autoRotateOriginal == nil then
+				autoRotateOriginal = h.AutoRotate
+			end
+			h.AutoRotate = false -- evita o Humanoid brigar com a rotação
+			hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(nivel * GRAUS_POR_SEGUNDO_POR_NIVEL * dt), 0)
+		elseif autoRotateOriginal ~= nil then
+			if h then h.AutoRotate = autoRotateOriginal end
+			autoRotateOriginal = nil
+		end
+	end)
+end, function(erro)
+	warn("[xX_Xx Hub] erro na função Spin: " .. tostring(erro))
 end)
 
 -- ==================== CHAMS MM2 & LOOP ====================
