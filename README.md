@@ -1,6 +1,6 @@
 -- ==================== SISTEMA DE KEY (PRIMEIRO) ====================
 local KEY_CORRETA = "157"
-local VERSAO_HUB = "v90" -- Mude aqui para v91, v92... a cada update
+local VERSAO_HUB = "v93" -- Mude aqui para v94, v95... a cada update
 local p = game.Players.LocalPlayer
 local PlayerGui = p:WaitForChild("PlayerGui")
 
@@ -1737,6 +1737,275 @@ end, function(erro)
 	warn("[xX_Xx Hub] erro na função Spin: " .. tostring(erro))
 end)
 
+-- ==================== ESP POR PAPEL: LINE / CHAMS / BONECO (NOVO) ====================
+-- Cores: verde = inocente | vermelho = assassino | azul = xerife | amarelo = herói
+-- Dentro de uma função própria para não estourar o limite de variáveis locais do script.
+xpcall(function()
+	local modos = { line = false, chams = false, boneco = false, box = false }
+
+	local COR = {
+		Innocent = Color3.fromRGB(0, 255, 0),
+		Murderer = Color3.fromRGB(255, 0, 0),
+		Sheriff = Color3.fromRGB(0, 120, 255),
+		Hero = Color3.fromRGB(255, 255, 0),
+	}
+
+	local papeis = {}            -- [jogador] = "Innocent" | "Murderer" | "Sheriff" | "Hero"
+	local xerifeOriginal = nil   -- quem recebeu a arma no começo da rodada
+	local linhas, contornos, chamsObjs, caixas = {}, {}, {}, {}
+	local conexao = nil
+
+	local function limpar(tab, ehDrawing)
+		for plr, obj in pairs(tab) do
+			pcall(function()
+				if ehDrawing then obj:Remove() else obj:Destroy() end
+			end)
+			tab[plr] = nil
+		end
+	end
+
+	-- Descobre o papel de cada jogador. Herói = quem pega a arma depois que o xerife original caiu.
+	local function atualizarPapeis()
+		local temArma, temFaca = false, false
+		local novo = {}
+
+		for _, plr in ipairs(Pessoas:GetPlayers()) do
+			local papel = detectarPapelMM2(plr)
+			novo[plr] = papel
+			if papel == "Sheriff" then
+				temArma = true
+			elseif papel == "Murderer" then
+				temFaca = true
+			end
+		end
+
+		local caida = Workspace:FindFirstChild("GunDrop", true) or Workspace:FindFirstChild("SheriffGun", true)
+
+		-- ninguém com arma, faca ou arma caída = fim de rodada / lobby: zera
+		if not temArma and not temFaca and not caida then
+			xerifeOriginal = nil
+		end
+
+		if xerifeOriginal == nil then
+			for plr, papel in pairs(novo) do
+				if papel == "Sheriff" then
+					xerifeOriginal = plr
+					break
+				end
+			end
+		end
+
+		for plr, papel in pairs(novo) do
+			if papel == "Sheriff" and plr ~= xerifeOriginal then
+				novo[plr] = "Hero"
+			end
+		end
+
+		papeis = novo
+	end
+
+	local ultimaAtualizacao = 0
+
+	conexao = RunService.RenderStepped:Connect(function()
+		-- painel excluído: limpa tudo e para
+		if not gui.Parent then
+			limpar(linhas, true)
+			limpar(contornos, false)
+			limpar(chamsObjs, false)
+			limpar(caixas, true)
+			if conexao then conexao:Disconnect() end
+			return
+		end
+
+		if not modos.line and next(linhas) then limpar(linhas, true) end
+		if not modos.boneco and next(contornos) then limpar(contornos, false) end
+		if not modos.box and next(caixas) then limpar(caixas, true) end
+		if not modos.chams and next(chamsObjs) then limpar(chamsObjs, false) end
+		if not (modos.line or modos.chams or modos.boneco or modos.box) then return end
+
+		if tick() - ultimaAtualizacao > 0.25 then
+			ultimaAtualizacao = tick()
+			atualizarPapeis()
+		end
+
+		local cam = Workspace.CurrentCamera
+		local tela = cam.ViewportSize
+
+		for _, plr in ipairs(Pessoas:GetPlayers()) do
+			if plr ~= p then
+				local char = plr.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local h = char and char:FindFirstChildOfClass("Humanoid")
+				local vivo = hrp ~= nil and h ~= nil and h.Health > 0
+				local cor = COR[papeis[plr] or "Innocent"]
+
+				-- ESP LINE: linha do centro de baixo da tela até o jogador
+				if modos.line then
+					local l = linhas[plr]
+					if vivo then
+						if not l then
+							l = Drawing.new("Line")
+							l.Thickness = 1.5
+							l.Transparency = 1
+							linhas[plr] = l
+						end
+						local v = cam:WorldToViewportPoint(hrp.Position)
+						if v.Z > 0 then
+							l.From = Vector2.new(tela.X / 2, tela.Y)
+							l.To = Vector2.new(v.X, v.Y)
+							l.Color = cor
+							l.Visible = true
+						else
+							l.Visible = false
+						end
+					elseif l then
+						l.Visible = false
+					end
+				end
+
+				-- ESP BONECO: só um contorno (linha) em volta do boneco, sem preencher
+				if modos.boneco then
+					local o = contornos[plr]
+					if vivo then
+						if not o or o.Parent ~= char then
+							if o then o:Destroy() end
+							o = Instance.new("Highlight")
+							o.Name = "ContornoBoneco"
+							o.Adornee = char
+							o.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+							o.FillTransparency = 1
+							o.OutlineTransparency = 0
+							o.Parent = char
+							contornos[plr] = o
+						end
+						o.OutlineColor = cor
+					elseif o then
+						o:Destroy()
+						contornos[plr] = nil
+					end
+				end
+
+				-- ESP BOX: caixa 2D em volta do boneco (sem barra de vida)
+				if modos.box then
+					local q = caixas[plr]
+					if vivo then
+						if not q then
+							q = Drawing.new("Square")
+							q.Thickness = 2
+							q.Filled = false
+							q.Transparency = 1
+							caixas[plr] = q
+						end
+						local topo = cam:WorldToViewportPoint(hrp.Position + Vector3.new(0, 2.7, 0))
+						local base = cam:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.1, 0))
+						if topo.Z > 0 and base.Z > 0 then
+							local altura = math.abs(base.Y - topo.Y)
+							local largura = altura * 0.55
+							q.Size = Vector2.new(largura, altura)
+							q.Position = Vector2.new(topo.X - largura / 2, math.min(topo.Y, base.Y))
+							q.Color = cor
+							q.Visible = true
+						else
+							q.Visible = false
+						end
+					elseif q then
+						q.Visible = false
+					end
+				end
+
+				-- ESP CHAMS: só preenchimento colorido (o contorno é do ESP Boneco)
+				if modos.chams then
+					local c = chamsObjs[plr]
+					if vivo then
+						if not c or c.Parent ~= char then
+							if c then c:Destroy() end
+							c = Instance.new("Highlight")
+							c.Adornee = char
+							c.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+							c.FillTransparency = 0.45
+							c.OutlineTransparency = 1
+							c.Parent = char
+							chamsObjs[plr] = c
+						end
+						c.FillColor = cor
+					elseif c then
+						c:Destroy()
+						chamsObjs[plr] = nil
+					end
+				end
+			end
+		end
+
+		-- remove o que sobrou de jogadores que saíram do servidor
+		for _, tab in ipairs({ linhas, caixas }) do
+			for plr, obj in pairs(tab) do
+				if plr.Parent == nil then
+					pcall(function() obj:Remove() end)
+					tab[plr] = nil
+				end
+			end
+		end
+		for _, tab in ipairs({ chamsObjs, contornos }) do
+			for plr, obj in pairs(tab) do
+				if plr.Parent == nil then
+					pcall(function() obj:Destroy() end)
+					tab[plr] = nil
+				end
+			end
+		end
+	end)
+
+	-- ===== MENU (ABA MURDER MYSTERY) =====
+	abaMm2.CanvasSize = UDim2.new(0, 0, 0, 985)
+
+	local function criarRotulo(txt, y)
+		local l = Instance.new("TextLabel", abaMm2)
+		l.Size = UDim2.new(1, 0, 0, 20)
+		l.Position = UDim2.new(0, 0, 0, y)
+		l.Text = txt
+		l.Font = Enum.Font.Code
+		l.TextSize = 11
+		l.TextColor3 = Color3.fromRGB(255, 255, 0)
+		l.BackgroundTransparency = 1
+		l.ZIndex = 5
+		return l
+	end
+
+	local function visual(btn, textoBase, ligado)
+		btn.Text = textoBase .. (ligado and ": ON" or ": OFF")
+		btn.BackgroundColor3 = ligado and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(25, 25, 25)
+	end
+
+	criarRotulo("--- ESP POR PAPEL ---", 782)
+	local legenda = criarRotulo("🟢 Inocente  🔴 Assassino  🔵 Xerife  🟡 Herói", 802)
+	legenda.TextColor3 = Color3.fromRGB(255, 255, 255)
+	legenda.TextSize = 10
+
+	local btnLine = criarBtn(abaMm2, "ESP Line: OFF", UDim2.new(0, 0, 0, 826))
+	local btnChams = criarBtn(abaMm2, "ESP Chams: OFF", UDim2.new(0, 0, 0, 861))
+	local btnBoneco = criarBtn(abaMm2, "ESP Boneco: OFF", UDim2.new(0, 0, 0, 896))
+	local btnBox = criarBtn(abaMm2, "ESP Box: OFF", UDim2.new(0, 0, 0, 931))
+
+	btnLine.MouseButton1Click:Connect(function()
+		modos.line = not modos.line
+		visual(btnLine, "ESP Line", modos.line)
+	end)
+	btnChams.MouseButton1Click:Connect(function()
+		modos.chams = not modos.chams
+		visual(btnChams, "ESP Chams", modos.chams)
+	end)
+	btnBoneco.MouseButton1Click:Connect(function()
+		modos.boneco = not modos.boneco
+		visual(btnBoneco, "ESP Boneco", modos.boneco)
+	end)
+	btnBox.MouseButton1Click:Connect(function()
+		modos.box = not modos.box
+		visual(btnBox, "ESP Box", modos.box)
+	end)
+end, function(erro)
+	warn("[xX_Xx Hub] erro no ESP por papel: " .. tostring(erro))
+end)
+
 -- ==================== CHAMS MM2 & LOOP ====================
 RunService.RenderStepped:Connect(function()
 	if mm2EspArmaAtivo then
@@ -2651,27 +2920,4 @@ RunService.RenderStepped:Connect(function()
 		elseif aimbotAtivo then
 			fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
 			local alvoParte = obterAlvoAimbotGeral()
-			if alvoParte then
-				Camera.CFrame = CFrame.new(Camera.CFrame.Position, alvoParte.Position)
-			end
-		else
-			fovCircle.Visible = false
-		end
-	end
-
-	if espectandoAtivo and jogadorSelecionado and jogadorSelecionado.Character then
-		local targetHumanoid = jogadorSelecionado.Character:FindFirstChildOfClass("Humanoid")
-		if targetHumanoid then
-			Camera.CameraType = Enum.CameraType.Custom
-			Camera.CameraSubject = targetHumanoid
-		end
-	end
-end)
-
-excluir.MouseButton1Click:Connect(function()
-	for _, l in pairs(espTracerLines) do
-		if l then l:Remove() end
-	end
-	fovCircle:Remove()
-	gui:Destroy()
-end)
+			if alvoP
