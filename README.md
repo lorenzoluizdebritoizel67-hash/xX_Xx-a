@@ -1,6 +1,6 @@
 -- ==================== SISTEMA DE KEY (PRIMEIRO) ====================
 local KEY_CORRETA = "157"
-local VERSAO_HUB = "v85" -- Mude aqui para v85, v86... a cada update
+local VERSAO_HUB = "v87" -- Mude aqui para v88, v89... a cada update
 local p = game.Players.LocalPlayer
 local PlayerGui = p:WaitForChild("PlayerGui")
 
@@ -1113,13 +1113,10 @@ task.spawn(function()
 		local alvoPlr, alvoHum, alvoPart = buscarAssassinoVivo()
 		if not alvoPlr or not alvoHum or not alvoPart then continue end
 
-		local arma = obterOuEquiparArma(meuChar, meuHum)
-		if not arma then continue end
-
 		local prev = preverPosicaoAssassino(alvoPlr.Character, alvoHum)
 		if not prev then continue end
 
-		-- só atira se o assassino estiver visível na tela
+		-- só continua se o assassino estiver visível na tela
 		local _, naTela = Camera:WorldToViewportPoint(alvoPart.Position)
 		if not naTela then continue end
 
@@ -1133,6 +1130,10 @@ task.spawn(function()
 				continue
 			end
 		end
+
+		-- só AGORA (assassino visível) a arma é equipada. Fora disso você equipa/desequipa à vontade.
+		local arma = obterOuEquiparArma(meuChar, meuHum)
+		if not arma then continue end
 
 		if arma.Parent ~= meuChar then
 			pcall(function() meuHum:EquipTool(arma) end)
@@ -1290,6 +1291,392 @@ killAllFacaBtn.MouseButton1Click:Connect(function()
 			tool:Activate()
 		end
 	end)
+end)
+
+-- ==================== MM2: KILL AURA / AUTO LANÇAR FACA / BOTÕES NA TELA (NOVO) ====================
+-- Tudo dentro de uma função própria para não estourar o limite de variáveis locais do script.
+xpcall(function()
+	local MM2Novo = { killAura = false, autoFaca = false, ocupado = false }
+
+	-- ===== AJUSTES =====
+	local KILL_AURA_ALCANCE = 45   -- studs: distância máxima para a Kill Aura agir
+	local KILL_AURA_CONE = 0.3     -- 1 = só bem na frente | 0 = meio círculo | -1 = 360°
+	local FACA_ALCANCE = 120       -- studs: distância máxima do arremesso
+	local FACA_CONE = 0.5          -- cone de "na frente" do arremesso (0.5 = ~60° pra cada lado)
+	local VELOCIDADE_FACA = 90     -- studs/s: sobe se a faca passa ATRÁS do alvo, desce se passa NA FRENTE
+	local COOLDOWN_FACA = 1.0      -- segundos entre arremessos
+
+	local function ehFaca(tool)
+		if not tool or not tool:IsA("Tool") then return false end
+		local nome = tool.Name:lower()
+		return nome:find("knife") ~= nil or nome:find("faca") ~= nil
+	end
+
+	local function pegarFaca(meuChar)
+		for _, v in ipairs(meuChar:GetChildren()) do
+			if ehFaca(v) then return v end
+		end
+		local bp = p:FindFirstChildOfClass("Backpack")
+		if bp then
+			for _, v in ipairs(bp:GetChildren()) do
+				if ehFaca(v) then return v end
+			end
+		end
+		return nil
+	end
+
+	local function equiparFaca(faca, meuHum)
+		if faca.Parent ~= meuHum.Parent then
+			pcall(function() meuHum:EquipTool(faca) end)
+			task.wait(0.08)
+		end
+	end
+
+	-- Acha o jogador mais próximo que está NA FRENTE do assassino
+	local function acharAlvoNaFrente(hrp, meuChar, alcance, minDot, exigeLinhaLivre)
+		local look = hrp.CFrame.LookVector
+		look = Vector3.new(look.X, 0, look.Z)
+		if look.Magnitude < 0.01 then return nil end
+		look = look.Unit
+
+		local melhor, melhorDist = nil, math.huge
+		for _, plr in ipairs(Pessoas:GetPlayers()) do
+			if plr ~= p and plr.Character then
+				local h = plr.Character:FindFirstChildOfClass("Humanoid")
+				local t = pegarTronco(plr.Character)
+				if h and t and h.Health > 0 then
+					local delta = t.Position - hrp.Position
+					local dist = delta.Magnitude
+					if dist <= alcance and dist < melhorDist then
+						local flat = Vector3.new(delta.X, 0, delta.Z)
+						local dot = 1
+						if flat.Magnitude > 0.5 then
+							dot = look:Dot(flat.Unit)
+						end
+						if dot >= minDot then
+							local livre = true
+							if exigeLinhaLivre then
+								local params = RaycastParams.new()
+								params.FilterType = Enum.RaycastFilterType.Exclude
+								params.FilterDescendantsInstances = { meuChar, plr.Character }
+								local o = hrp.Position + Vector3.new(0, 1.5, 0)
+								livre = Workspace:Raycast(o, t.Position - o, params) == nil
+							end
+							if livre then
+								melhor, melhorDist = plr, dist
+							end
+						end
+					end
+				end
+			end
+		end
+		return melhor
+	end
+
+	-- Posição prevista do alvo daqui a "t" segundos (correndo e/ou pulando)
+	local function preverEm(alvoChar, alvoHum, t)
+		local tronco = pegarTronco(alvoChar)
+		if not tronco then return nil end
+		local vel = tronco.AssemblyLinearVelocity
+		local velH = Vector3.new(vel.X, 0, vel.Z)
+		if velH.Magnitude < 1 and alvoHum.MoveDirection.Magnitude > 0 then
+			velH = alvoHum.MoveDirection * alvoHum.WalkSpeed
+		end
+		local pos = tronco.Position + velH * t
+		if alvoHum.FloorMaterial == Enum.Material.Air then
+			local dy = vel.Y * t - 0.5 * Workspace.Gravity * t * t
+			pos += Vector3.new(0, math.clamp(dy, -6, 6), 0)
+		end
+		return pos
+	end
+
+	-- Arremessa a faca direto pelo remote (sem depender de toque na tela)
+	local function lancarFaca(faca, origem, alvoPos, alvoParte)
+		miraSilenciosa = alvoPos
+		parteSilenciosa = alvoParte
+		local enviados = 0
+		for _, d in ipairs(faca:GetDescendants()) do
+			if d:IsA("RemoteEvent") and d.Name:lower():find("throw") then
+				pcall(function()
+					d:FireServer(CFrame.new(origem), CFrame.new(alvoPos))
+				end)
+				enviados += 1
+			end
+		end
+		task.delay(0.35, function()
+			miraSilenciosa = nil
+			parteSilenciosa = nil
+		end)
+		return enviados > 0
+	end
+
+	-- ===================== KILL AURA MURDER 🍴 =====================
+	-- Alguém na frente: teleporta pra trás da pessoa, esfaqueia e volta pro lugar de origem.
+	task.spawn(function()
+		local cooldown = 0
+		while true do
+			task.wait(0.05)
+			if not MM2Novo.killAura or MM2Novo.ocupado or tick() < cooldown then continue end
+
+			local meuChar = p.Character
+			local hrp = meuChar and meuChar:FindFirstChild("HumanoidRootPart")
+			local meuHum = meuChar and meuChar:FindFirstChildOfClass("Humanoid")
+			if not hrp or not meuHum or meuHum.Health <= 0 then continue end
+			if detectarPapelMM2(p) ~= "Murderer" then continue end
+
+			local alvoPlr = acharAlvoNaFrente(hrp, meuChar, KILL_AURA_ALCANCE, KILL_AURA_CONE, false)
+			if not alvoPlr then continue end
+
+			local faca = pegarFaca(meuChar)
+			if not faca then continue end
+
+			MM2Novo.ocupado = true
+			local posOriginal = hrp.CFrame
+
+			pcall(function()
+				equiparFaca(faca, meuHum)
+				local alvoChar = alvoPlr.Character
+				local alvoHum = alvoChar and alvoChar:FindFirstChildOfClass("Humanoid")
+				local inicio = tick()
+				local proximoGolpe = inicio + 0.08
+
+				while MM2Novo.killAura
+					and tick() - inicio < 0.9
+					and meuHum.Health > 0
+					and alvoHum and alvoHum.Health > 0 do
+
+					local tronco = pegarTronco(alvoChar)
+					if not tronco then break end
+
+					-- fica 2.2 studs atrás do alvo, olhando pra ele (acompanha o movimento)
+					local posAtras = (tronco.CFrame * CFrame.new(0, 0, 2.2)).Position
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					hrp.AssemblyAngularVelocity = Vector3.zero
+					hrp.CFrame = CFrame.lookAt(posAtras, Vector3.new(tronco.Position.X, posAtras.Y, tronco.Position.Z))
+
+					if tick() >= proximoGolpe then
+						pcall(function() faca:Activate() end)
+						proximoGolpe = tick() + 0.25
+					end
+
+					RunService.Heartbeat:Wait()
+				end
+			end)
+
+			pcall(function()
+				if hrp and hrp.Parent then
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					hrp.AssemblyAngularVelocity = Vector3.zero
+					hrp.CFrame = posOriginal
+				end
+			end)
+
+			cooldown = tick() + 0.3
+			MM2Novo.ocupado = false
+		end
+	end)
+
+	-- ===================== AUTO LANÇAR FACA 🔪 =====================
+	-- Alguém na frente (e visível): equipa a faca e arremessa na posição prevista do alvo.
+	task.spawn(function()
+		local cooldown = 0
+		while true do
+			task.wait(0.05)
+			if not MM2Novo.autoFaca or MM2Novo.ocupado or tick() < cooldown then continue end
+
+			local meuChar = p.Character
+			local hrp = meuChar and meuChar:FindFirstChild("HumanoidRootPart")
+			local meuHum = meuChar and meuChar:FindFirstChildOfClass("Humanoid")
+			if not hrp or not meuHum or meuHum.Health <= 0 then continue end
+			if detectarPapelMM2(p) ~= "Murderer" then continue end
+
+			local alvoPlr = acharAlvoNaFrente(hrp, meuChar, FACA_ALCANCE, FACA_CONE, true)
+			if not alvoPlr then continue end
+
+			local alvoChar = alvoPlr.Character
+			local alvoHum = alvoChar and alvoChar:FindFirstChildOfClass("Humanoid")
+			local alvoTronco = alvoChar and pegarTronco(alvoChar)
+			if not alvoHum or not alvoTronco then continue end
+
+			-- se a Kill Aura está ligada e o alvo está perto, deixa a Kill Aura cuidar dele
+			if MM2Novo.killAura and (alvoTronco.Position - hrp.Position).Magnitude <= KILL_AURA_ALCANCE then
+				continue
+			end
+
+			local faca = pegarFaca(meuChar)
+			if not faca then continue end
+
+			local origem = hrp.Position + Vector3.new(0, 1.5, 0)
+
+			-- predição iterativa: tempo de voo da faca + ping
+			local pos = alvoTronco.Position
+			for _ = 1, 3 do
+				local t = (pos - origem).Magnitude / VELOCIDADE_FACA + pegarPing()
+				pos = preverEm(alvoChar, alvoHum, t) or pos
+			end
+
+			-- confirma que a posição prevista também está sem parede no caminho
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { meuChar, alvoChar }
+			if Workspace:Raycast(origem, pos - origem, params) then continue end
+
+			equiparFaca(faca, meuHum)
+			lancarFaca(faca, origem, pos, alvoTronco)
+			cooldown = tick() + COOLDOWN_FACA
+		end
+	end)
+
+	-- ===================== MENU (ABA MURDER MYSTERY) + BOTÕES NA TELA =====================
+	abaMm2.CanvasSize = UDim2.new(0, 0, 0, 770)
+
+	local function criarRotulo(txt, y)
+		local l = Instance.new("TextLabel", abaMm2)
+		l.Size = UDim2.new(1, 0, 0, 20)
+		l.Position = UDim2.new(0, 0, 0, y)
+		l.Text = txt
+		l.Font = Enum.Font.Code
+		l.TextSize = 11
+		l.TextColor3 = Color3.fromRGB(255, 255, 0)
+		l.BackgroundTransparency = 1
+		l.ZIndex = 5
+		return l
+	end
+
+	local function visual(btn, textoBase, ligado)
+		btn.Text = textoBase .. (ligado and ": ON" or ": OFF")
+		btn.BackgroundColor3 = ligado and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(25, 25, 25)
+	end
+
+	-- Setters: mudam a função, o botão do menu e (por polling) o botão na tela
+	local function setAimbot(v)
+		aimbotApenasAssassinoAtivo = v
+		visual(aimbotAssassinoBtn, "Aimbot Apenas no Assassino", v)
+		fovCircle.Visible = aimbotApenasAssassinoAtivo or aimbotAtivo
+	end
+	local function setAutoKill(v)
+		autoKillAssassinoAtivo = v
+		visual(autoKillAssassinoBtn, "Auto Kill Assassino", v)
+	end
+	local function setKillAll(v)
+		autoKillAllMurderAtivo = v
+		visual(autoKillAllMurderBtn, "Auto Kill All Murder", v)
+	end
+
+	criarRotulo("--- BOTÕES NA TELA: XERIFE ---", 382)
+	local btnTelaAimbot = criarBtn(abaMm2, "🎯 Botão na tela: Aimbot Apenas no Assassino: OFF", UDim2.new(0, 0, 0, 404))
+	local btnTelaAutoKill = criarBtn(abaMm2, "🎯☠️ Botão na tela: Auto Kill Assassino: OFF", UDim2.new(0, 0, 0, 439))
+	local btnMoveisXerife = criarBtn(abaMm2, "Botões móveis (Xerife): OFF", UDim2.new(0, 0, 0, 474))
+
+	criarRotulo("--- ASSASSINO ---", 514)
+	local killAuraBtn = criarBtn(abaMm2, "🍴 Kill Aura Murder: OFF", UDim2.new(0, 0, 0, 536))
+	local autoFacaBtn = criarBtn(abaMm2, "🔪 Auto Lançar Faca: OFF", UDim2.new(0, 0, 0, 571))
+	local btnTelaFaca = criarBtn(abaMm2, "🔪 Botão na tela: Tacar a Faca: OFF", UDim2.new(0, 0, 0, 606))
+	local btnTelaKillAll = criarBtn(abaMm2, "☠️🔪 Botão na tela: Auto Kill Murder All: OFF", UDim2.new(0, 0, 0, 641))
+	local btnTelaAura = criarBtn(abaMm2, "🗡️ Botão na tela: Kill Aura Murder: OFF", UDim2.new(0, 0, 0, 676))
+	local btnMoveisAssassino = criarBtn(abaMm2, "Botões móveis (Assassino): OFF", UDim2.new(0, 0, 0, 711))
+
+	local function setKillAura(v)
+		MM2Novo.killAura = v
+		visual(killAuraBtn, "🍴 Kill Aura Murder", v)
+	end
+	local function setAutoFaca(v)
+		MM2Novo.autoFaca = v
+		visual(autoFacaBtn, "🔪 Auto Lançar Faca", v)
+	end
+
+	killAuraBtn.MouseButton1Click:Connect(function() setKillAura(not MM2Novo.killAura) end)
+	autoFacaBtn.MouseButton1Click:Connect(function() setAutoFaca(not MM2Novo.autoFaca) end)
+
+	-- Botões flutuantes (arrastáveis quando "Botões móveis" do grupo está ON)
+	local flutuantes = {}
+	local moveis = { xerife = false, assassino = false }
+
+	local function criarFlutuante(emoji, grupo, indice, pegar, alternar)
+		local b = Instance.new("TextButton")
+		b.Name = "BotaoFlutuanteMM2"
+		b.Size = UDim2.new(0, 58, 0, 58)
+		local colunaX = (grupo == "assassino") and -138 or -72
+		b.Position = UDim2.new(1, colunaX, 0, 60 + (indice - 1) * 64)
+		b.Text = emoji
+		b.TextScaled = true
+		b.Font = Enum.Font.GothamBold
+		b.TextColor3 = Color3.fromRGB(255, 255, 255)
+		b.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+		b.BorderSizePixel = 0
+		b.Active = true
+		b.Draggable = false
+		b.ZIndex = 20
+		b.Visible = false
+		b.Parent = gui
+
+		local c = Instance.new("UICorner", b)
+		c.CornerRadius = UDim.new(0.5, 0)
+		local st = Instance.new("UIStroke", b)
+		st.Color = Color3.fromRGB(255, 0, 0)
+		st.Thickness = 2
+
+		b.MouseButton1Click:Connect(function()
+			if moveis[grupo] then return end -- modo mover: toque não liga/desliga
+			alternar(not pegar())
+		end)
+
+		local fl = { btn = b, grupo = grupo, pegar = pegar }
+		table.insert(flutuantes, fl)
+		return fl
+	end
+
+	local flAimbot = criarFlutuante("🎯", "xerife", 1,
+		function() return aimbotApenasAssassinoAtivo end, setAimbot)
+	local flAutoKill = criarFlutuante("🎯☠️", "xerife", 2,
+		function() return autoKillAssassinoAtivo end, setAutoKill)
+	local flFaca = criarFlutuante("🔪", "assassino", 1,
+		function() return MM2Novo.autoFaca end, setAutoFaca)
+	local flKillAll = criarFlutuante("☠️🔪", "assassino", 2,
+		function() return autoKillAllMurderAtivo end, setKillAll)
+	local flAura = criarFlutuante("🍴", "assassino", 3,
+		function() return MM2Novo.killAura end, setKillAura)
+
+	local function ligarMenuTela(menuBtn, textoBase, fl)
+		menuBtn.MouseButton1Click:Connect(function()
+			fl.btn.Visible = not fl.btn.Visible
+			visual(menuBtn, textoBase, fl.btn.Visible)
+		end)
+	end
+	ligarMenuTela(btnTelaAimbot, "🎯 Botão na tela: Aimbot Apenas no Assassino", flAimbot)
+	ligarMenuTela(btnTelaAutoKill, "🎯☠️ Botão na tela: Auto Kill Assassino", flAutoKill)
+	ligarMenuTela(btnTelaFaca, "🔪 Botão na tela: Tacar a Faca", flFaca)
+	ligarMenuTela(btnTelaKillAll, "☠️🔪 Botão na tela: Auto Kill Murder All", flKillAll)
+	ligarMenuTela(btnTelaAura, "🍴 Botão na tela: Kill Aura Murder", flAura)
+
+	local function aplicarMoveis(grupo, v)
+		moveis[grupo] = v
+		for _, fl in ipairs(flutuantes) do
+			if fl.grupo == grupo then
+				fl.btn.Draggable = v
+			end
+		end
+	end
+	btnMoveisXerife.MouseButton1Click:Connect(function()
+		aplicarMoveis("xerife", not moveis.xerife)
+		visual(btnMoveisXerife, "Botões móveis (Xerife)", moveis.xerife)
+	end)
+	btnMoveisAssassino.MouseButton1Click:Connect(function()
+		aplicarMoveis("assassino", not moveis.assassino)
+		visual(btnMoveisAssassino, "Botões móveis (Assassino)", moveis.assassino)
+	end)
+
+	-- Mantém a cor dos botões na tela igual ao estado real da função (ligada = vermelho)
+	task.spawn(function()
+		while true do
+			task.wait(0.15)
+			for _, fl in ipairs(flutuantes) do
+				fl.btn.BackgroundColor3 = fl.pegar() and Color3.fromRGB(180, 0, 0) or Color3.fromRGB(25, 25, 25)
+			end
+		end
+	end)
+end, function(erro)
+	warn("[xX_Xx Hub] erro nas funções novas do assassino: " .. tostring(erro))
 end)
 
 -- ==================== CHAMS MM2 & LOOP ====================
